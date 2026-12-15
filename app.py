@@ -61,19 +61,34 @@ def charger_donnees_temps_reel():
     nom_chaine = ch_res["items"][0]["snippet"]["title"]
     abonnes = int(stats.get("subscriberCount", 0))
 
-    # 2. Heures VOD (hors Shorts) sur 365j
-    an_vod = (
+    # 2. Heures globales et VOD sur 365j (avec repli automatique si filtre non supporté)
+    an_total = (
         analytics.reports()
         .query(
             ids="channel==MINE",
             startDate=il_y_a_365j.isoformat(),
             endDate=aujourd_hui.isoformat(),
             metrics="estimatedMinutesWatched",
-            filters="creatorContentType==VIDEO_ON_DEMAND",
         )
         .execute()
     )
-    heures_vod = round(an_vod.get("rows", [[0]])[0][0] / 60, 2)
+    heures_total = round(an_total.get("rows", [[0]])[0][0] / 60, 2)
+
+    try:
+        an_vod = (
+            analytics.reports()
+            .query(
+                ids="channel==MINE",
+                startDate=il_y_a_365j.isoformat(),
+                endDate=aujourd_hui.isoformat(),
+                metrics="estimatedMinutesWatched",
+                filters="creatorContentType==VIDEO_ON_DEMAND",
+            )
+            .execute()
+        )
+        heures_vod = round(an_vod.get("rows", [[0]])[0][0] / 60, 2)
+    except Exception:
+        heures_vod = heures_total
 
     # 3. Heures Publicité sur 365j
     an_pub = (
@@ -92,19 +107,34 @@ def charger_donnees_temps_reel():
     heures_org = max(round(heures_vod - heures_pub, 2), 0.0)
 
     # 4. Courbe 30 derniers jours
-    res_30j = (
-        analytics.reports()
-        .query(
-            ids="channel==MINE",
-            startDate=il_y_a_30j.isoformat(),
-            endDate=aujourd_hui.isoformat(),
-            dimensions="day",
-            metrics="estimatedMinutesWatched",
-            filters="creatorContentType==VIDEO_ON_DEMAND",
-            sort="day",
+    try:
+        res_30j = (
+            analytics.reports()
+            .query(
+                ids="channel==MINE",
+                startDate=il_y_a_30j.isoformat(),
+                endDate=aujourd_hui.isoformat(),
+                dimensions="day",
+                metrics="estimatedMinutesWatched",
+                filters="creatorContentType==VIDEO_ON_DEMAND",
+                sort="day",
+            )
+            .execute()
         )
-        .execute()
-    )
+    except Exception:
+        res_30j = (
+            analytics.reports()
+            .query(
+                ids="channel==MINE",
+                startDate=il_y_a_30j.isoformat(),
+                endDate=aujourd_hui.isoformat(),
+                dimensions="day",
+                metrics="estimatedMinutesWatched",
+                sort="day",
+            )
+            .execute()
+        )
+
     df_30j = pd.DataFrame(res_30j.get("rows", []), columns=["date", "minutes"])
     if not df_30j.empty:
         df_30j["heures"] = (df_30j["minutes"] / 60).round(2)
